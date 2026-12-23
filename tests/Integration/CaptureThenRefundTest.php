@@ -16,15 +16,12 @@ declare(strict_types=1);
 namespace PayzenEmbedded\Tests\Integration;
 
 use PayzenEmbedded\PayzenEmbedded;
-use Thelia\Domain\Payment\Enum\PaymentTransactionState;
 use Thelia\Domain\Payment\Enum\PaymentTransactionType;
 use Thelia\Domain\Payment\Enum\RefundReason;
 use Thelia\Domain\Payment\Exception\InvalidPaymentAmountException;
 use Thelia\Domain\Payment\Service\PaymentRefundService;
-use Thelia\Domain\Payment\Service\PaymentTransactionRecorder;
 use Thelia\Domain\Payment\Service\PaymentTransactionTotalsReader;
 use Thelia\Model\Order;
-use Thelia\Model\OrderStatus;
 
 /**
  * Authorizing first, then refunding: only what the capture took is given back, what the capture let go
@@ -102,40 +99,6 @@ final class CaptureThenRefundTest extends RefundIntegrationTestCase
         self::assertCount(1, $this->journal($order, PaymentTransactionType::VOID), 'The refund releases nothing.');
         self::assertSame('25.000000', $this->refundable($order));
         self::assertTrue($this->reread($order)->isPaid(false));
-    }
-
-    /**
-     * An order of 100.00 PayZen authorized and holds for its capture.
-     *
-     * @return array{Order, string} the order and the uuid of its debit
-     */
-    private function authorizedOrder(): array
-    {
-        $order = $this->orderWorth('100.000000', $this->customer());
-        $debit = bin2hex(random_bytes(16));
-
-        $this->wrapper()->processPaymentResponse($this->notificationOfAPaymentOf($order, 10000, ['uuid' => $debit, 'status' => 'RUNNING', 'detailedStatus' => 'AUTHORISED_TO_VALIDATE']));
-
-        $order = $this->reread($order);
-        self::assertSame(OrderStatus::CODE_AWAITING_CAPTURE, (string) $order->getOrderStatus()->getCode());
-
-        return [$order, $debit];
-    }
-
-    /**
-     * The capture Thelia wrote pending, confirmed by the notification of PayZen.
-     *
-     * @return array<string, mixed> the notification
-     */
-    private function capture(Order $order, string $debit, float $amount, int $minorUnits): array
-    {
-        $this->getService(PaymentTransactionRecorder::class)->recordCapture($order, $amount, $debit, PaymentTransactionState::PENDING, moduleCode: PayzenEmbedded::getModuleCode());
-        $notification = $this->notificationOfAPaymentOf($order, $minorUnits, ['uuid' => $debit, 'detailedStatus' => 'CAPTURED']);
-
-        $this->wrapper()->processPaymentResponse($notification);
-        $this->platform->listed = [$notification['transactions'][0] + ['orderDetails' => $notification['orderDetails']]];
-
-        return $notification;
     }
 
     private function assertCapturedReleasedAndRefundedOnce(Order $order, string $refundUuid): void

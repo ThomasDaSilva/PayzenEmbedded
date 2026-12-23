@@ -24,13 +24,16 @@ use Psr\Log\NullLogger;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
 use Symfony\Component\Lock\LockFactory;
 use Thelia\Domain\Payment\CustomerPaymentMethodService;
+use Thelia\Domain\Payment\Enum\PaymentTransactionState;
 use Thelia\Domain\Payment\Enum\PaymentTransactionType;
+use Thelia\Domain\Payment\Service\PaymentTransactionRecorder;
 use Thelia\Model\Map\OrderPaymentTransactionTableMap;
 use Thelia\Model\Map\OrderTableMap;
 use Thelia\Model\Order;
 use Thelia\Model\OrderPaymentTransaction;
 use Thelia\Model\OrderPaymentTransactionQuery;
 use Thelia\Model\OrderQuery;
+use Thelia\Model\OrderStatus;
 
 /**
  * An order paid with PayZen, the way its notification pays it, and a platform that answers what the
@@ -75,6 +78,40 @@ abstract class RefundIntegrationTestCase extends PayzenIntegrationTestCase
         $this->platform->listed = [$notification['transactions'][0] + ['orderDetails' => ['orderId' => $order->getRef(), 'mode' => PayzenEmbedded::platformMode()]]];
 
         return [$this->reread($order), $debit];
+    }
+
+    /**
+     * An order of 100.00 PayZen authorized and holds for its capture.
+     *
+     * @return array{Order, string} the order and the uuid of its debit
+     */
+    protected function authorizedOrder(): array
+    {
+        $order = $this->orderWorth('100.000000', $this->customer());
+        $debit = bin2hex(random_bytes(16));
+
+        $this->wrapper()->processPaymentResponse($this->notificationOfAPaymentOf($order, 10000, ['uuid' => $debit, 'status' => 'RUNNING', 'detailedStatus' => 'AUTHORISED_TO_VALIDATE']));
+
+        $order = $this->reread($order);
+        self::assertSame(OrderStatus::CODE_AWAITING_CAPTURE, (string) $order->getOrderStatus()->getCode());
+
+        return [$order, $debit];
+    }
+
+    /**
+     * The capture Thelia wrote pending, confirmed by the notification of PayZen.
+     *
+     * @return array<string, mixed> the notification
+     */
+    protected function capture(Order $order, string $debit, float $amount, int $minorUnits): array
+    {
+        $this->getService(PaymentTransactionRecorder::class)->recordCapture($order, $amount, $debit, PaymentTransactionState::PENDING, moduleCode: PayzenEmbedded::getModuleCode());
+        $notification = $this->notificationOfAPaymentOf($order, $minorUnits, ['uuid' => $debit, 'detailedStatus' => 'CAPTURED']);
+
+        $this->wrapper()->processPaymentResponse($notification);
+        $this->platform->listed = [$notification['transactions'][0] + ['orderDetails' => $notification['orderDetails']]];
+
+        return $notification;
     }
 
     protected function wrapper(): LyraPaymentManagementWrapper
