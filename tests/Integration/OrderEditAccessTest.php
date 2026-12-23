@@ -148,6 +148,26 @@ final class OrderEditAccessTest extends WebIntegrationTestCase
         self::assertSame(403, $this->client->getResponse()->getStatusCode());
     }
 
+    public function testCancellingAnAuthorizationIsNotARefundForTheRightsEither(): void
+    {
+        // Nothing was taken: the refund right does not open the release, the capture right alone does.
+        $order = $this->authorizedOrderAtPayzen();
+        $statuses = [];
+
+        foreach ([AdminResources::ORDER_PAYMENT_REFUND, AdminResources::ORDER_PAYMENT_CAPTURE] as $right) {
+            $this->administrator([
+                AdminResources::MODULE => [AccessManager::UPDATE],
+                AdminResources::ORDER => [AccessManager::VIEW, AccessManager::UPDATE],
+                $right => [AccessManager::CREATE],
+            ]);
+            $this->whileAuthorizingFirst(fn () => $this->client->request('POST', '/admin/module/payzen-embedded/refund-transaction/'.$order->getId()));
+            $statuses[$right] = $this->client->getResponse()->getStatusCode();
+        }
+
+        self::assertSame(403, $statuses[AdminResources::ORDER_PAYMENT_REFUND]);
+        self::assertSame(302, $statuses[AdminResources::ORDER_PAYMENT_CAPTURE]);
+    }
+
     /**
      * @return iterable<string, array{array<string, list<string>>, int}>
      */

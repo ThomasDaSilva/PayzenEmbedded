@@ -228,6 +228,8 @@ final class TheliaRefundDialogTest extends RefundIntegrationTestCase
         self::assertTrue($line->isSucceeded());
         self::assertSame($debit, $line->getPspReference());
         self::assertSame(10000, $this->platform->refundRequests()[0]['amount']);
+        self::assertCount(1, $this->journal($order, PaymentTransactionType::REFUND));
+        self::assertSame([], $this->journal($order, PaymentTransactionType::VOID), 'Taken at once, there is no authorization to release.');
         self::assertTrue($this->reread($order)->isCancelled(), 'The module cancels the order whose payment was cancelled.');
     }
 
