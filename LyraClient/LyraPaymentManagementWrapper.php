@@ -790,14 +790,17 @@ class LyraPaymentManagementWrapper extends LyraClientWrapper
      * platform lists under this reference for another shop, another space or another order is left
      * out too, see TransactionProvenance.
      *
+     * @param list<array<string, mixed>> $credits filled with the refunds listed, as the platform answered them
+     *
      * @return array<string, mixed>|null the transaction the order stands on, as the platform answered
      *                                   it, when that is not the state the history holds (nor wrote)
      *
      * @throws LyraException
      * @throws TheliaProcessException when the platform cannot list the order's transactions
      */
-    protected function syncTransactions(Order $order): ?array
+    protected function syncTransactions(Order $order, array &$credits = []): ?array
     {
+        $credits = [];
         $response = $this->post('V4/Order/Get', ['orderId' => $order->getRef()]);
 
         $transactions = $response['answer']['transactions'] ?? null;
@@ -872,6 +875,10 @@ class LyraPaymentManagementWrapper extends LyraClientWrapper
             }
 
             $this->updateTransactionHistory($answer, $order);
+
+            if ($outcome->isCredit()) {
+                $credits[] = $answer;
+            }
         }
 
         return $diverging;

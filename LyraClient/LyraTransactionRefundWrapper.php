@@ -289,25 +289,25 @@ class LyraTransactionRefundWrapper extends LyraPaymentManagementWrapper
 
         $debitUuid = (string) $order->getTransactionRef();
 
-        $resolution = RefundResolution::fromAnswer(
-            $answer,
-            $debitUuid,
-            static fn (string $message, array $parameters): string => Translator::getInstance()->trans($message, $parameters, PayzenEmbedded::DOMAIN_NAME)
-        );
+        try {
+            $resolution = RefundResolution::fromAnswer(
+                $answer,
+                $debitUuid,
+                static fn (string $message, array $parameters): string => Translator::getInstance()->trans($message, $parameters, PayzenEmbedded::DOMAIN_NAME)
+            );
+        } catch (PlatformRefusalException $refused) {
+            // The platform keeps the refused refund as a transaction and will list it: the line Thelia
+            // wrote takes its uuid, or the notification and the refresh would write a second one.
+            $this->tellTheJournal($order, ['operationType' => TransactionOutcome::OPERATION_CREDIT] + $answer);
+
+            throw $refused;
+        }
 
         $this->updateTransactionHistory($resolution->answer, $order, $admin, $debitUuid);
         // Thelia's journal learns it before the order moves. A refund: the full one then leaves the
         // journal nothing to deduce from the status. A cancellation: one that found the authorization
-        // still held would release it a second time, from under this lock. Each report writes its own
-        // movement only, a credit or a debit. The money moved whatever the journal answers: a journal
-        // busy past the wait learns it from the platform's notification, and the refund is not
-        // reported as failed.
-        try {
-            $this->reportRefund($order, $resolution->answer);
-            $this->reportTransaction($order, $resolution->answer);
-        } catch (\Throwable $journalFailure) {
-            $this->log->addError(sprintf('Order %s: PayZen answered the refund, but the payment journal could not write it yet: %s', $order->getRef(), $journalFailure->getMessage()));
-        }
+        // still held would release it a second time, from under this lock.
+        $this->tellTheJournal($order, $resolution->answer);
 
         $ledgerAfter = (new TransactionHistoryReader())->ledgerOf($order);
         $outcome = $resolution->outcome($ledgerAfter);
@@ -355,5 +355,22 @@ class LyraTransactionRefundWrapper extends LyraPaymentManagementWrapper
         }
 
         return $record;
+    }
+
+    /**
+     * Each report writes its own movement only, a credit or a debit. The platform answered whatever the
+     * journal does: a journal busy past the wait learns it from the platform's notification or from a
+     * refresh, and the outcome of the refund is not changed by it.
+     *
+     * @param array<string, mixed> $answer the transaction as the platform describes it
+     */
+    private function tellTheJournal(Order $order, array $answer): void
+    {
+        try {
+            $this->reportRefund($order, $answer);
+            $this->reportTransaction($order, $answer);
+        } catch (\Throwable $journalFailure) {
+            $this->log->addError(sprintf('Order %s: PayZen answered the refund, but the payment journal could not write it yet: %s', $order->getRef(), $journalFailure->getMessage()));
+        }
     }
 }

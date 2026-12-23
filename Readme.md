@@ -187,7 +187,8 @@ est annulé en totalité : le dialogue de Thelia ne propose alors que le montant
 
 Le remboursement est noté dans le journal de paiement de Thelia sous la référence de la transaction de remboursement
 PayZen ; un remboursement que PayZen traite encore est soldé par sa notification. Un remboursement fait depuis le
-back-office PayZen, ou refusé par PayZen, y est noté par la notification, quel que soit le mode de validation. Le
+back-office PayZen, ou refusé par PayZen, y est noté par la notification, ou par l'actualisation de l'historique si
+la notification s'est perdue, quel que soit le mode de validation. Le
 formulaire de remboursement du module, sur la même fiche, reste un chemin à part : il exige lui aussi le droit de
 remboursement de Thelia, n'est proposé qu'aux administrateurs qui l'ont, et informe le journal dès la réponse de PayZen.
 Annuler une autorisation depuis ce formulaire ne rembourse rien : c'est le droit « Capture des paiements » qui est
@@ -471,7 +472,7 @@ A payment PayZen has not remitted yet is cancelled in full: Thelia's dialog then
 
 The refund is written to Thelia's payment journal under the reference of PayZen's refund transaction; a refund PayZen is
 still processing is settled by its notification. A refund made from the PayZen back-office, or refused by PayZen, is
-written there by the notification, whatever the validation mode. The module's own refund form, on the same page, stays
+written there by the notification, or by the history refresh when the notification was lost, whatever the validation mode. The module's own refund form, on the same page, stays
 a path of its own: it needs Thelia's refund right too, is only offered to the administrators who hold it, and informs the
 journal as soon as PayZen answers. Cancelling an authorization from that form gives nothing back: it needs the "Order
 payment capture" right instead, and the journal records a release.

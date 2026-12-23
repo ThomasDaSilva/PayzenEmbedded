@@ -75,7 +75,8 @@ class LyraTransactionGetWrapper extends LyraPaymentManagementWrapper
             // the order stands on moves it, so that an order refunded on the platform goes to refunded,
             // not through paid (and the host's pickup notice). The list leaves that transaction to the
             // notification path when it changed, see syncTransactions().
-            $diverging = $this->syncTransactions($order);
+            $credits = [];
+            $diverging = $this->syncTransactions($order, $credits);
             $heldBack = null === $diverging ? null : TransactionOutcome::fromAnswer($diverging);
             $rowAtList = null === $heldBack ? null : $this->storedHistoryRow($order, $heldBack);
             $this->refreshOrderLock($lock, $order);
@@ -97,8 +98,17 @@ class LyraTransactionGetWrapper extends LyraPaymentManagementWrapper
 
             // Only an order moved on its payment is refunded: one that carries no transaction yet was
             // never paid in the shop's eyes, and the notification of its payment would undo the status.
-            if ('' !== (string) $order->getTransactionRef() && $ledger->isFullyRefunded()) {
-                $this->setOrderStatus($order, OrderStatusQuery::getRefundedStatus());
+            if ('' !== (string) $order->getTransactionRef()) {
+                // Thelia's journal learns the refunds the platform lists once it holds the capture they
+                // give back, and before the order is set refunded: a journal that is busy stops the
+                // refresh here, and the next one starts again.
+                $this->reportListedRefunds($order, $credits);
+                // The journal moves the order once everything taken was given back.
+                $order->reload();
+
+                if ($ledger->isFullyRefunded()) {
+                    $this->setOrderStatus($order, OrderStatusQuery::getRefundedStatus());
+                }
             }
 
             return GoverningTransaction::outrankingAttempts(
@@ -107,6 +117,38 @@ class LyraTransactionGetWrapper extends LyraPaymentManagementWrapper
             );
         } finally {
             $this->releaseOrderLock($lock, $order);
+        }
+    }
+
+    /**
+     * Only the refunds of the payment the order stands on: those of another payment of the order give
+     * back nothing the journal holds. The refunds made come first: one asked from Thelia and left
+     * without an answer is found by its amount, and a refusal of the same amount is not its outcome.
+     *
+     * @param list<array<string, mixed>> $credits the refunds as the platform listed them
+     */
+    private function reportListedRefunds(Order $order, array $credits): void
+    {
+        $refused = [];
+
+        foreach ($credits as $credit) {
+            $outcome = TransactionOutcome::fromAnswer($credit);
+
+            if (null !== $outcome->parentUuid && $outcome->parentUuid !== (string) $order->getTransactionRef()) {
+                continue;
+            }
+
+            if ($outcome->isUnpaid()) {
+                $refused[] = $credit;
+
+                continue;
+            }
+
+            $this->reportRefund($order, $credit);
+        }
+
+        foreach ($refused as $credit) {
+            $this->reportRefund($order, $credit);
         }
     }
 
