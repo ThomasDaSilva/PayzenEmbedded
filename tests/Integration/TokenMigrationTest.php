@@ -79,6 +79,8 @@ final class TokenMigrationTest extends PayzenIntegrationTestCase
             ->setLabel('Visa •••• 4242')
             ->setIsDefault(true);
         $already->save($this->getPropelConnection());
+        // As an earlier pass of the script writes it, in clear: Thelia 3.5 encrypts what goes through the model.
+        $this->getPropelConnection()->prepare('UPDATE `customer_payment_method` SET `token` = ? WHERE `id` = ?')->execute([$token, $already->getId()]);
 
         $this->migrate();
 
