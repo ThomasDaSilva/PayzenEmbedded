@@ -357,8 +357,14 @@ final class StoredMethodContractTest extends PayzenIntegrationTestCase
 
         \Thelia\Model\Map\CustomerPaymentMethodTableMap::clearInstancePool();
 
-        return CustomerPaymentMethodQuery::create()->filterByCustomerId($order->getCustomerId())->filterByToken($token)->findOne()
-            ?? self::fail('The card was not kept.');
+        // Read through the model: since Thelia 3.5 the column holds the token encrypted.
+        foreach (CustomerPaymentMethodQuery::create()->filterByCustomerId($order->getCustomerId())->find() as $kept) {
+            if ($token === $kept->getToken()) {
+                return $kept;
+            }
+        }
+
+        self::fail('The card was not kept.');
     }
 
     private function card(Customer $customer, ?int $saleUnitId, string $token = self::TOKEN, ?\Thelia\Model\Module $through = null, bool $linked = true): CustomerPaymentMethod

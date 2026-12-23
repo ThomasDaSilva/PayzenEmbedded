@@ -13,34 +13,22 @@ declare(strict_types=1);
 /*      file that was distributed with this source code.                             */
 /*************************************************************************************/
 
-namespace PayzenEmbedded\Service;
-
-use Thelia\Domain\SaleUnit\Access\AdminSaleUnitScope;
-use Thelia\Model\OrderQuery;
+namespace PayzenEmbedded\LyraClient;
 
 /**
- * Whether the administrator of the request reaches an order, for the refund route of the order
- * sheet: an administrator restricted to some sale units acts on the orders of those units only, as
- * on the rest of the back office. A Thelia that knows no sale unit restricts nobody.
+ * One line to write to the payment journal of Thelia, with the transaction it is about.
  */
-final readonly class RefundOrderReach
+final readonly class JournalStep
 {
-    public function __construct(
-        private ?AdminSaleUnitScope $adminSaleUnitScope = null,
-    ) {
-    }
-
     /**
-     * False when the order does not exist or is out of reach: the two answer alike.
+     * @param int $amount in the smallest unit of the currency, as the platform counts it
      */
-    public function reaches(int $orderId): bool
-    {
-        $order = OrderQuery::create()->findPk($orderId);
-
-        if (null === $order) {
-            return false;
-        }
-
-        return null === $this->adminSaleUnitScope || $this->adminSaleUnitScope->allows($order->getSaleUnitId());
+    public function __construct(
+        public JournalMovement $movement,
+        public string $uuid,
+        public int $amount,
+        public ?string $errorCode = null,
+        public ?string $errorMessage = null,
+    ) {
     }
 }

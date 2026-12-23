@@ -296,12 +296,15 @@ class LyraTransactionRefundWrapper extends LyraPaymentManagementWrapper
         );
 
         $this->updateTransactionHistory($resolution->answer, $order, $admin, $debitUuid);
-        // Thelia's journal learns it before the order moves: the full refund then leaves the journal
-        // nothing to deduce from the status. The money moved whatever the journal answers: a journal
+        // Thelia's journal learns it before the order moves. A refund: the full one then leaves the
+        // journal nothing to deduce from the status. A cancellation: one that found the authorization
+        // still held would release it a second time, from under this lock. Each report writes its own
+        // movement only, a credit or a debit. The money moved whatever the journal answers: a journal
         // busy past the wait learns it from the platform's notification, and the refund is not
         // reported as failed.
         try {
             $this->reportRefund($order, $resolution->answer);
+            $this->reportTransaction($order, $resolution->answer);
         } catch (\Throwable $journalFailure) {
             $this->log->addError(sprintf('Order %s: PayZen answered the refund, but the payment journal could not write it yet: %s', $order->getRef(), $journalFailure->getMessage()));
         }
